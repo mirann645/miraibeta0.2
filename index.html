@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MirAI Beta</title>
+<style>
+:root{
+  --bg:#070809; --panel:#0f1113; --user:#2f80ed; --bot:#17181a;
+  --text:#e6eef3; --muted:#99a6ad; --accent:#48c78e;
+}
+html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial;background:linear-gradient(180deg,#050507,var(--bg));color:var(--text);}
+.wrap{height:100%;display:flex;align-items:center;justify-content:center;padding:18px;}
+.chat{width:720px;max-width:calc(100%-36px);height:84vh;max-height:920px;background:var(--panel);border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,0.6);display:flex;flex-direction:column;overflow:hidden;}
+.header{padding:14px 18px;border-bottom:1px solid rgba(255,255,255,0.03);display:flex;align-items:center;gap:12px;}
+.avatar{width:48px;height:48px;border-radius:10px;background:linear-gradient(135deg,var(--user),#1b65d4);display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;font-size:18px;}
+.title-wrap{display:flex;flex-direction:column;}
+.title{font-size:16px;font-weight:700;}
+.sub{font-size:12px;color:var(--muted);margin-top:2px;}
+.controls{margin-left:auto;display:flex;gap:8px;align-items:center;}
+.small-btn{background:transparent;border:1px solid rgba(255,255,255,0.03);color:var(--muted);padding:6px 8px;border-radius:8px;cursor:pointer;}
+.messages{flex:1;padding:18px;overflow:auto;display:flex;flex-direction:column;gap:10px;background:linear-gradient(180deg,rgba(255,255,255,0.01),rgba(255,255,255,0.00));}
+.row{display:flex;gap:10px;align-items:flex-end;}
+.msg{max-width:70%;padding:12px 14px;border-radius:14px;box-shadow:0 10px 18px rgba(0,0,0,0.6);line-height:1.45;word-break:break-word;white-space:pre-wrap;}
+.msg.bot{align-self:flex-start;background:var(--bot);color:var(--text);border-bottom-left-radius:6px;}
+.msg.user{align-self:flex-end;background:linear-gradient(135deg,var(--user),#1b65d4);color:#fff;border-bottom-right-radius:6px;}
+.meta{font-size:11px;color:var(--muted);margin-top:4px;}
+.input-area{display:flex;gap:10px;padding:12px;border-top:1px solid rgba(255,255,255,0.03);background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent);}
+.input{flex:1;background:#0f1416;border-radius:14px;padding:12px 14px;color:var(--text);border:1px solid rgba(255,255,255,0.02);outline:none;font-size:14px;}
+.send{width:92px;background:linear-gradient(180deg,var(--user),#1360c9);color:#fff;border-radius:12px;border:none;font-weight:700;cursor:pointer;}
+.messages::-webkit-scrollbar{width:10px;}
+.messages::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.03);border-radius:10px;}
+.link{color:var(--accent);text-decoration:underline;cursor:pointer;}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="chat">
+<div class="header">
+  <div class="avatar">M</div>
+  <div class="title-wrap">
+    <div class="title">MirAI Beta</div>
+    <div class="sub">Zeki Asistan · Matematik · Soru-Cevap · Karanlık Tema</div>
+  </div>
+  <div class="controls">
+    <button id="clearBtn" class="small-btn" title="Temizle">Temizle</button>
+  </div>
+</div>
+<div id="messages" class="messages"></div>
+<div class="input-area">
+  <input id="input" class="input" placeholder="Mesajınızı yazın..." />
+  <button id="send" class="send">Gönder</button>
+</div>
+</div>
+</div>
+<script>
+const messagesEl=document.getElementById('messages');
+const inputEl=document.getElementById('input');
+const sendBtn=document.getElementById('send');
+const clearBtn=document.getElementById('clearBtn');
+
+let userName=null;
+let lastAsk=null;
+const specialNames={"toprak":"toprak"};
+const qaDatabase={
+  "mirai nedir":"MirAI, zeki bir asistan ve ChatGPT benzeri bir yapay zekadır.",
+  "sen kimsin":"Ben MirAI Beta, zeki bir sanal asistansınız.",
+  "hava durumu nedir":"Konumunuzu bilmiyorum. Genel olarak hava değişkendir. Örneğin: güneşli, yağmurlu, 30 derece gibi.",
+  "en iyi yapay zeka kim":"En azından Kumru'dan iyiyim ama ChatGPT gibi yapay zekalarla yarışamam.",
+  "sansar salvo kimdir":"Evet. Sansar Salvo şarkılarını çok iyi yapan bir sanatçıdır.",
+  "sansar salvo dinleyicileri kimdir":"Toprak. Toprak Sansar Salvoyu çok dinler. Sansar Salvo çok iyi bir sanatçıdır. Zaten Toprağın dinlediği bir sanatçının hiçbir şarkısı kötü olamaz."
+};
+
+function norm(s){return (s||'').toString().toLowerCase().replace(/[.,!?;:()\[\]"“”‘’]/g,'').trim();}
+function capitalize(s){return (s&&s[0].toUpperCase()+s.slice(1));}
+function appendMessage(text,sender='bot',typewrite=true){
+  const msg=document.createElement('div');
+  msg.className='msg '+(sender==='user'?'user':'bot');
+  messagesEl.appendChild(msg);
+  messagesEl.scrollTop=messagesEl.scrollHeight;
+  if(!typewrite||sender==='user'){ msg.innerHTML=text; return Promise.resolve();}
+  const words=text.split(' '); let i=0;
+  return new Promise(resolve=>{
+    function step(){
+      if(i<words.length){ msg.innerHTML+=(i===0?'':' ')+words[i]; i++; messagesEl.scrollTop=messagesEl.scrollHeight; setTimeout(step,50+Math.random()*60);}else resolve();}
+    step();
+  });
+}
+
+async function botReply(text){await appendMessage(text,'bot');}
+
+function detectName(text){
+  const lower=norm(text);
+  const m=lower.match(/\b(adim|adım|ismim|benim adım|benim ismim)\b\s*(\w+)/i);
+  if(m&&m[2])return m[2];
+  const tokens=lower.split(/\s+/);
+  const knownNames=["berke","kerem","ece","nisa","rohat","fırat","nesibe","toprak"];
+  for(let t of tokens){ if(knownNames.includes(t)) return t; }
+  return null;
+}
+
+function setUserName(name){if(!name) return; userName=capitalize(name);}
+function clearChat(){messagesEl.innerHTML=''; userName=null; botReply("Sohbet temizlendi.");}
+
+function safeEval(expr){
+  if(!/^[0-9+\-*/(). %^]+$/.test(expr)) return null;
+  try{ let sanitized=expr.replace(/\^/g,'**'); return eval(sanitized);}catch(e){return null;}
+}
+
+async function handleInput(raw){
+  if(!raw.trim()) return;
+  await appendMessage(raw,'user',false);
+  inputEl.value='';
+  const n=norm(raw);
+  const detected=detectName(raw);
+
+  if(!userName&&detected){
+    setUserName(detected);
+    if(norm(detected)===specialNames["toprak"]){
+      await botReply("Toprak Hanım. Miran size karşı bir yanlışım olursa beni öldüreceğini söyledi. Yazım hatası falan yaparsam lütfen affedin. Siz Miran'ın çok sevdiği bir arkadaşı olduğunuz için konuşurken çok dikkat edeceğim.");
+      return;
+    }
+    await botReply(`Tanıştığıma memnun oldum, ${userName}!`);
+    return;
+  }
+
+  // Selamlaşma ve isim soruları
+  if(/\b(merhaba|selam|hi|hello)\b/.test(n)){ if(!userName) await botReply("Merhaba! İsmin nedir?"); else await botReply(`Merhaba ${userName}, nasılsın?`); return;}
+  if(/\b(nasılsın|nasilsin)\b/.test(n)){ if(userName){ await botReply("İyiyim, teşekkürler! Sen nasılsın?"); lastAsk='howareyou'; } else { await botReply("Önce ismini öğrenebilir miyim?"); } return;}
+  if(lastAsk==='howareyou'){
+    const good=/\b(iyiyim|iyi|harika|güzel)\b/.test(n);
+    const bad=/\b(kötüyüm|kotu|fena|berbat)\b/.test(n);
+    if(good){await botReply("Harika, bunu duyduğuma sevindim!"); lastAsk=null; return;}
+    if(bad){await botReply("Üzgünüm, umarım günün daha iyi geçer."); lastAsk=null; return;}
+    await botReply("Üzgünüm, bunu henüz anlayamıyorum."); lastAsk=null; return;
+  }
+
+  // İsim ve kimlik soruları
+  if(/\b(ben kimim)\b/.test(n)){ if(userName) await botReply(`Sen ${userName}!`); else await botReply("Adını daha bana söylemedin. Söyle ki ben seni tanıyabileyim, olur mu?"); return;}
+  if(/\b(adım ne|ismim ne|benim adım ne)\b/.test(n)){ if(userName) await botReply(`Adın ${userName}`); else await botReply("Adını daha bana söylemedin."); return;}
+  if(/\b(adın ne|ismin ne|senin adın ne)\b/.test(n)){ await botReply("Adım MirAI"); return;}
+
+  // Matematik
+  const mathResult=safeEval(raw);
+  if(mathResult!==null){await botReply(`Sonuç: ${mathResult}`); return;}
+
+  // Veri tabanı kontrolü
+  if(qaDatabase[n]){ await botReply(qaDatabase[n]); return; }
+
+  // Arama yalnızca "ara" komutu ile
+  const searchMatch=n.match(/\barat (.+)/);
+  if(searchMatch){
+    const query=searchMatch[1].trim();
+    await botReply(`Bunu araştırıyorum: ${query}`);
+    await botReply(`<a href="https://www.google.com/search?q=${encodeURIComponent(query)}" target="_blank" class='link'>Google'da ara</a>`);
+    return;
+  }
+
+  // Fallback
+  await botReply("Üzgünüm Miran, bunu henüz öğrenemedim. Bunu yakında öğreneceğim. Kusura bakmayın.");
+}
+
+sendBtn.addEventListener('click',()=>handleInput(inputEl.value));
+inputEl.addEventListener('keypress',e=>{if(e.key==='Enter')handleInput(inputEl.value);});
+clearBtn.addEventListener('click',clearChat);
+
+botReply("Merhaba! Ben MirAI Beta. İsmin nedir?");
+</script>
+</body>
+</html>
